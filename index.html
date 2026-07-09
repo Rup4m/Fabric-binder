@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Fabric & Physics Engine Sandbox</title>
+    <style>
+        :root {
+            --neon-cyan: #00ffff;
+            --neon-pink: #ff007f;
+            --panel-bg: rgba(7, 3, 20, 0.92);
+            --border-glow: rgba(0, 255, 255, 0.2);
+        }
+
+        body, html {
+            margin: 0; padding: 0; overflow: hidden;
+            background-color: #020107;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: #fff; user-select: none;
+        }
+
+        canvas {
+            display: block; width: 100vw; height: 100vh;
+            position: absolute; top: 0; left: 0; z-index: 1;
+        }
+
+        /* Scanline Arcade Overlay Filter */
+        body::after {
+            content: " "; display: block; position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.15) 50%);
+            z-index: 99; background-size: 100% 4px; pointer-events: none;
+        }
+
+        #ui-layout {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10; pointer-events: none;
+            display: grid; grid-template-columns: 280px 1fr 300px;
+            padding: 15px; box-sizing: border-box; gap: 15px;
+        }
+
+        .control-panel {
+            pointer-events: auto; background: var(--panel-bg);
+            border: 1px solid rgba(0, 255, 255, 0.25); border-radius: 6px;
+            padding: 15px; box-shadow: 0 0 20px rgba(0,0,0,0.8), inset 0 0 15px rgba(0,255,255,0.05);
+            backdrop-filter: blur(10px); display: flex; flex-direction: column;
+            gap: 12px; overflow-y: auto; max-height: calc(100vh - 30px);
+        }
+
+        h2 {
+            margin: 0; font-size: 13px; letter-spacing: 2px;
+            color: var(--neon-cyan); text-transform: uppercase;
+            border-bottom: 1px dashed rgba(0, 255, 255, 0.3); padding-bottom: 5px;
+        }
+
+        .select-box, .btn {
+            background: rgba(0,0,0,0.6); border: 1px solid rgba(255, 0, 127, 0.4);
+            color: #fff; padding: 8px 12px; border-radius: 4px;
+            font-size: 12px; cursor: pointer; text-transform: uppercase;
+            font-family: monospace; letter-spacing: 1px; transition: all 0.2s ease;
+        }
+
+        .select-box:focus, .btn:hover {
+            outline: none; border-color: var(--neon-cyan);
+            box-shadow: 0 0 10px rgba(0, 255, 255, 0.3);
+        }
+
+        .active-mode {
+            background: var(--neon-pink) !important; color: #000 !important;
+            font-weight: bold; border-color: #fff !important;
+            box-shadow: 0 0 15px var(--neon-pink) !important;
+        }
+
+        .grid-buttons {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+        }
+
+        .slider-group {
+            display: flex; flex-direction: column; gap: 4px; font-size: 11px;
+            color: #aaa; font-family: monospace;
+        }
+
+        input[type="range"] {
+            appearance: none; background: #150f2b; height: 4px; border-radius: 2px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            appearance: none; width: 12px; height: 12px; border-radius: 50%;
+            background: var(--neon-cyan); cursor: pointer; box-shadow: 0 0 8px var(--neon-cyan);
+        }
+
+        #center-hud {
+            grid-column: 2; display: flex; flex-direction: column;
+            justify-content: space-between; align-items: center; padding: 10px;
+        }
+        .hud-banner {
+            background: rgba(0,0,0,0.6); padding: 6px 16px; border-radius: 20px;
+            font-family: monospace; font-size: 12px; color: var(--neon-cyan);
+            border: 1px solid rgba(0,255,255,0.2); backdrop-filter: blur(5px);
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="engineCanvas"></canvas>
+
+    <div id="ui-layout">
+        <div class="control-panel">
+            <h2>1. Material Matrices</h2>
+            <select id="material-select" class="select-box">
+                <option value="silk">🧵 Silk (Flowing)</option>
+                <option value="canvas">🪖 Canvas (Stiff/Heavy)</option>
+                <option value="web">🕸 Spider Web (Elastic Bounce)</option>
+                <option value="jelly">🧈 Jelly Sheet (Wobbly)</option>
+                <option value="frozen">❄ Frozen Fabric (Rigid/Cracks)</option>
+                <option value="zerog">🌪 Zero Gravity Cloth</option>
+            </select>
+
+            <h2>2. Structural Configuration</h2>
+            <select id="pin-select" class="select-box">
+                <option value="curtain"> Hanging Curtain</option>
+                <option value="hammock"> Hammock Setup</option>
+                <option value="flag"> Side Banner Flag</option>
+                <option value="bridge"> Suspended Bridge</option>
+                <option value="web"> Hexagonal Web Topology</option>
+            </select>
+            <button id="reset-fabric-btn" class="btn btn-cyan">Recompile Architecture</button>
+
+            <h2>3. Collision Geometry</h2>
+            <select id="collider-select" class="select-box">
+                <option value="none">Empty Space (No Mesh)</option>
+                <option value="sphere">Sphere Collider Field</option>
+                <option value="cube">Kinematic Cube Object</option>
+                <option value="torus">Torus Ring Node</option>
+            </select>
+            
+            <div class="slider-group">
+                <label>Object Z-Depth Position</label>
+                <input type="range" id="collider-z-slider" min="-100" max="100" value="0">
+            </div>
+        </div>
+
+        <div id="center-hud">
+            <div class="hud-banner">QUANTUM RIGID FABRIC MATRIX v2.9 LIVE</div>
+            <div class="hud-banner" style="color: #ff007f;">Drag Mouse to Interact. Hold Shift to use secondary sub-tools.</div>
+        </div>
+
+        <div class="control-panel">
+            <h2>4. Interactivity Systems</h2>
+            <div class="grid-buttons">
+                <button class="btn active-mode" data-mode="grab">Grab Vertex</button>
+                <button class="btn" data-mode="windgun">Wind Gun</button>
+                <button class="btn" data-mode="tornado">Tornado</button>
+                <button class="btn" data-mode="explosion">Explosion</button>
+                <button class="btn" data-mode="vacuum">Vacuum</button>
+                <button class="btn" data-mode="ripple">Ripple wave</button>
+            </div>
+
+            <h2>5. Topology Slicing Modes</h2>
+            <div class="grid-buttons">
+                <button class="btn" data-slice="scissor">✂ Scissor</button>
+                <button class="btn" data-slice="laser"> Laser Ray</option>
+            </div>
+
+            <h2>6. Sewing &amp; Integration</h2>
+            <div class="grid-buttons">
+                <button class="btn" id="sew-stitch">Stitch Holes</button>
+                <button class="btn" id="sew-repair">Auto Repair</button>
+            </div>
+
+            <h2>7. Environmental Weather</h2>
+            <select id="weather-select" class="select-box">
+                <option value="breeze">🍃 Ambient Breeze</option>
+                <option value="storm">⛈ Kinetic Storm</option>
+                <option value="hurricane">🌀 Hurricane Matrix</option>
+                <option value="none" selected>❌ Vacuum Zero Environment</option>
+            </select>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('engineCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Physics Global Environment State
+        let currentMaterial = "silk";
+        let currentTool = "grab";
+        let currentSliceMode = "scissor";
+        let currentCollider = "sphere";
+        let currentWeather = "none";
+
+        let gravityX = 0, gravityY = -0.18, gravityZ = 0;
+        let airFriction = 0.98;
+        let stiffnessIterations = 5;
+        let ripDistanceLimit = 60;
+
+        // Structural Nodes Collections
+        let points = [];
+        let constraints = [];
+        let windParticles = [];
+
+        // Interaction state records
+        let mouseX = 0, mouseY = 0, pmouseX = 0, pmouseY = 0;
+        let isMouseDown = false;
+
+        // Kinematic Geometric Object Properties
+        let objX = 0, objY = -80, objZ = 10;
+        let objRadius = 65;
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // High-Performance Core 3D Matrix Projection
+        function project3D(x, y, z) {
+            const fov = 400;
+            const cx = canvas.width / 2;
+            const cy = canvas.height * 0.45;
+            const scale = fov / (fov + z);
+            return { x: cx + x * scale, y: cy - y * scale, scale: scale };
+        }
+
+        // --- NODAL LAYER DATA MODEL MATRIX STRUCTURES ---
+        class VertexNode {
+            constructor(x, y, z, pinned = false) {
+                this.x = x; this.y = y; this.z = z;
+                this.px = x; this.py = y; this.pz = z;
+                this.pinned = pinned;
+                this.originalColor = "rgba(0, 255, 255, 0.5)";
+            }
+            update() {
+                if (this.pinned) return;
+                let vx = (this.x - this.px) * airFriction;
+                let vy = (this.y - this.py) * airFriction;
+                let vz = (this.z - this.pz) * airFriction;
+
+                this.px = this.x; this.py = this.y; this.pz = this.z;
+
+                this.x += vx + gravityX;
+                this.y += vy + gravityY;
+                this.z += vz + gravityZ;
+
+                // Handle Object Collisions Mesh Boundaries
+                if (currentCollider !== "none") {
+                    let dx = this.x - objX;
+                    let dy = this.y - objY;
+                    let dz = this.z - objZ;
+                    let dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+
+                    if (currentCollider === "sphere" && dist < objRadius) {
+                        let push = (objRadius - dist) / dist;
+                        this.x += dx * push; this.y += dy * push; this.z += dz * push;
+                    } else if (currentCollider === "cube") {
+                        let size = objRadius * 0.8;
+                        if (Math.abs(dx) < size && Math.abs(dy) < size && Math.abs(dz) < size) {
+                            if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > Math.abs(dz)) this.x = objX + size * Math.sign(dx);
+                            else if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > Math.abs(dz)) this.y = objY + size * Math.sign(dy);
+                            else this.z = objZ + size * Math.sign(dz);
+                        }
+                    } else if (currentCollider === "torus") {
+                        let R = objRadius * 0.7; let r = 20;
+                        let rCoreX = dx, rCoreZ = dz;
+                        let lenCore = Math.sqrt(rCoreX*rCoreX + rCoreZ*rCoreZ);
+                        if (lenCore > 0) {
+                            let ringX = objX + (rCoreX / lenCore) * R;
+                            let ringZ = objZ + (rCoreZ / lenCore) * R;
+                            let tdx = this.x - ringX; let tdy = this.y - objY; let tdz = this.z - ringZ;
+                            let tdist = Math.sqrt(tdx*tdx + tdy*tdy + tdz*tdz);
+                            if (tdist < r) {
+                                let tpush = (r - tdist) / tdist;
+                                this.x += tdx * tpush; this.y += tdy * tpush; this.z += tdz * tpush;
+                            }
+                        }
+                    }
+                }
+
+                // Deep space floor limit protections
+                if (this.y < -300) { this.y = -300; this.py = this.y; }
+            }
+        }
+
+        class ConstraintLink {
+            constructor(p1, p2, type = "structural") {
+                this.p1 = p1; this.p2 = p2; this.type = type;
+                this.targetLength = Math.sqrt(Math.pow(p1.x-p2.x,2)+Math.pow(p1.y-p2.y,2)+Math.pow(p1.z-p2.z,2));
+                this.broken = false;
+            }
+            resolve() {
+                if (this.broken) return;
+                let dx = this.p2.x - this.p1.x;
+                let dy = this.p2.y - this.p1.y;
+                let dz = this.p2.z - this.p1.z;
+                let dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+
+                if (dist > ripDistanceLimit && currentMaterial !== "web") {
+                    this.broken = true; return;
+                }
+
+                if (dist === 0) return;
+                let diff = (this.targetLength - dist) / dist * 0.5;
+                let ox = dx * diff; let oy = dy * diff; let oz = dz * diff;
+
+                if (!this.p1.pinned) { this.p1.x -= ox; this.p1.y -= oy; this.p1.z -= oz; }
+                if (!this.p2.pinned) { this.p2.x += ox; this.p2.y += oy; this.p2.z += oz; }
+            }
+        }
+
+        // --- FACTORY APPARATUS ARCHITECTURE LAYER ---
+        function changeMaterialConfiguration(mat) {
+            currentMaterial = mat;
+            if (mat === "silk") { gravityY = -0.15; airFriction = 0.98; stiffnessIterations = 5; ripDistanceLimit = 60; }
+            else if (mat === "canvas") { gravityY = -0.4; airFriction = 0.94; stiffnessIterations = 12; ripDistanceLimit = 45; }
+            else if (mat === "web") { gravityY = -0.02; airFriction = 0.99; stiffnessIterations = 3; ripDistanceLimit = 9999; }
+            else if (mat === "jelly") { gravityY = -0.1; airFriction = 0.95; stiffnessIterations = 15; ripDistanceLimit = 80; }
+            else if (mat === "frozen") { gravityY = -0.05; airFriction = 0.92; stiffnessIterations = 20; ripDistanceLimit = 25; }
+            else if (mat === "zerog") { gravityY = 0.0; airFriction = 0.99; stiffnessIterations = 4; ripDistanceLimit = 70; }
+        }
+
+        function compileFabricTopology(topology) {
+            points = []; constraints = [];
+            const cols = 36; const rows = 24;
+            const space = 15;
+
+            if (topology === "curtain" || topology === "hammock" || topology === "flag" || topology === "bridge") {
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        let x = (c - cols/2) * space;
+                        let y = 100 - r * space;
+                        let z = 0;
+
+                        let pinned = false;
+                        if (topology === "curtain" && r === 0) pinned = true;
+                        if (topology === "hammock" && r === 0 && (c === 0 || c === cols - 1)) pinned = true;
+                        if (topology === "flag" && c === 0 && r < 4) pinned = true;
+                        if (topology === "bridge" && r === 0 && (c % 6 === 0)) pinned = true;
+
+                        points.push(new VertexNode(x, y, z, pinned));
+                    }
+                }
+                // Construct Grid Chains
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        let idx = r * cols + c;
+                        if (c < cols - 1) constraints.push(new ConstraintLink(points[idx], points[idx + 1]));
+                        if (r < rows - 1) constraints.push(new ConstraintLink(points[idx], points[idx + cols]));
+                    }
+                }
+            } else if (topology === "web") {
+                // Radial Hex Web Matrix Compiler rings
+                let centerNode = new VertexNode(0, 0, 0, false);
+                points.push(centerNode);
+                const rings = 8; const branches = 12;
+                
+                for (let r = 1; r <= rings; r++) {
+                    let rad = r * 28;
+                    for (let b = 0; b < branches; b++) {
+                        let angle = (b / branches) * Math.PI * 2;
+                        let pinned = (r === rings); // Anchor ultimate outer rings
+                        let x = Math.cos(angle) * rad;
+                        let y = Math.sin(angle) * rad;
+                        points.push(new VertexNode(x, y, 0, pinned));
+                    }
+                }
+                // Branch constraints mapping
+                for (let b = 0; b < branches; b++) {
+                    constraints.push(new ConstraintLink(points[0], points[1 + b]));
+                    for (let r = 1; r < rings; r++) {
+                        let curr = 1 + (r - 1) * branches + b;
+                        let nxt = 1 + r * branches + b;
+                        constraints.push(new ConstraintLink(points[curr], points[nxt]));
+                    }
+                }
+                // Ring circumferential constraints mapping
+                for (let r = 1; r <= rings; r++) {
+                    let startIdx = 1 + (r - 1) * branches;
+                    for (let b = 0; b < branches; b++) {
+                        let curr = startIdx + b;
+                        let nxt = startIdx + ((b + 1) % branches);
+                        constraints.push(new ConstraintLink(points[curr], points[nxt]));
+                    }
+                }
+            }
+        }
+
+        // --- USER SYSTEM CONTROLLER ACTION HANDLING ---
+        window.addEventListener('mousemove', (e) => {
+            pmouseX = mouseX; pmouseY = mouseY;
+            mouseX = e.clientX; mouseY = e.clientY;
+            if (!isMouseDown) return;
+
+            let mForceX = (mouseX - pmouseX) * 0.7;
+            let mForceY = -(mouseY - pmouseY) * 0.7;
+
+            // Process Active Interactive Tools
+            points.forEach(p => {
+                let p2d = project3D(p.x, p.y, p.z);
+                let dx = mouseX - p2d.x; let dy = mouseY - p2d.y;
+                let dist = Math.sqrt(dx*dx + dy*dy);
+
+                if (e.shiftKey) {
+                    // Force Override to Slicing Modes if Shift Modifier Key is held down
+                    if (dist < 30) {
+                        constraints.forEach(c => { if(c.p1 === p || c.p2 === p) c.broken = true; });
+                    }
+                    return;
+                }
+
+                if (currentTool === "grab" && dist < 35) {
+                    p.x += mForceX; p.y += mForceY; p.z += Math.abs(mForceX) * 0.3;
+                } else if (currentTool === "windgun" && dist < 120) {
+                    let scaleFactor = (120 - dist) / 120;
+                    p.x += mForceX * scaleFactor * 2; p.y += mForceY * scaleFactor * 2;
+                } else if (currentTool === "tornado" && dist < 150) {
+                    let rotSpeed = 0.08;
+                    let tx = p.x - objX; let tz = p.z - objZ;
+                    p.x = objX + tx * Math.cos(rotSpeed) - tz * Math.sin(rotSpeed);
+                    p.z = objZ + tx * Math.sin(rotSpeed) + tz * Math.cos(rotSpeed);
+                    p.y += 2;
+                } else if (currentTool === "vacuum" && dist < 200) {
+                    let vdx = p2d.x - mouseX; let vdy = mouseY - p2d.y;
+                    p.x -= vdx * 0.03; p.y -= vdy * 0.03;
+                } else if (currentTool === "ripple" && dist < 40) {
+                    p.z += 25 * Math.sin(Date.now() * 0.05);
+                }
+            });
+        });
+
+        window.addEventListener('mousedown', (e) => {
+            isMouseDown = true;
+            // Radial Explosive Trigger Engine
+            if (currentTool === "explosion") {
+                points.forEach(p => {
+                    let p2d = project3D(p.x, p.y, p.z);
+                    let dx = p2d.x - mouseX; let dy = mouseY - p2d.y;
+                    let dist = Math.sqrt(dx*dx + dy*dy);
+                    if (dist < 180) {
+                        let force = (180 - dist) * 0.15;
+                        p.x += (dx / dist) * force * 4; p.y += (dy / dist) * force * 4; p.z -= force * 3;
+                    }
+                });
+            }
+        });
+        window.addEventListener('mouseup', () => isMouseDown = false);
+
+        // UI Event Integrations Linkage Mapping
+        document.getElementById('material-select').addEventListener('change', (e) => changeMaterialConfiguration(e.target.value));
+        document.getElementById('pin-select').addEventListener('change', (e) => compileFabricTopology(e.target.value));
+        document.getElementById('reset-fabric-btn').addEventListener('click', () => compileFabricTopology(document.getElementById('pin-select').value));
+        document.getElementById('collider-select').addEventListener('change', (e) => currentCollider = e.target.value);
+        document.getElementById('weather-select').addEventListener('change', (e) => currentWeather = e.target.value);
+        document.getElementById('collider-z-slider').addEventListener('input', (e) => objZ = parseInt(e.target.value));
+
+        document.querySelectorAll('[data-mode]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active-mode'));
+                currentTool = e.target.getAttribute('data-mode');
+                e.target.classList.add('active-mode');
+            });
+        });
+
+        // Auto Sewing Integration Handlers
+        document.getElementById('sew-stitch').addEventListener('click', () => {
+            // Locate broken points and systematically patch links across spatial parameters
+            for(let i=0; i<constraints.length; i++) {
+                if(constraints[i].broken) constraints[i].broken = false;
+            }
+        });
+        document.getElementById('sew-repair').addEventListener('click', () => {
+            compileFabricTopology(document.getElementById('pin-select').value);
+        });
+
+        // Initialize defaults
+        changeMaterialConfiguration("silk");
+        compileFabricTopology("curtain");
+
+        // --- ENGINE RENDERING CYCLE ---
+        function renderLoop() {
+            // Apply Dynamic Ambient Atmospheric Winds
+            if (currentWeather === "breeze") {
+                points.forEach(p => p.x += Math.sin(Date.now() * 0.003 + p.y) * 0.15);
+            } else if (currentWeather === "storm") {
+                points.forEach(p => { p.x += Math.sin(Date.now() * 0.01 + p.y) * 0.8; p.z += Math.cos(Date.now() * 0.01) * 0.5; });
+            } else if (currentWeather === "hurricane") {
+                points.forEach(p => { p.x += 2.5; p.y += Math.sin(Date.now()*0.05)*0.5; if(p.x > 300) p.x = -300; });
+            }
+
+            // Engine Physics Integration cycles
+            points.forEach(p => p.update());
+            for (let i = 0; i < stiffnessIterations; i++) {
+                constraints.forEach(c => c.resolve());
+            }
+
+            // Clear buffers paint canvas night horizons
+            ctx.fillStyle = "#020107";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Kinematic Collider Mesh Field Object Indicators
+            if (currentCollider !== "none") {
+                let obj2d = project3D(objX, objY, objZ);
+                ctx.save();
+                ctx.shadowBlur = 25; ctx.shadowColor = "rgba(255, 0, 127, 0.6)";
+                ctx.fillStyle = "rgba(255, 0, 127, 0.15)";
+                ctx.strokeStyle = "#ff007f"; ctx.lineWidth = 2 * obj2d.scale;
+                ctx.beginPath();
+                if(currentCollider === "sphere" || currentCollider === "torus") {
+                    ctx.arc(obj2d.x, obj2d.y, objRadius * obj2d.scale, 0, Math.PI*2);
+                } else if (currentCollider === "cube") {
+                    let size = objRadius * 1.6 * obj2d.scale;
+                    ctx.rect(obj2d.x - size/2, obj2d.y - size/2, size, size);
+                }
+                ctx.fill(); ctx.stroke(); ctx.restore();
+            }
+
+            // Render Fabric Mesh Structural Web Lines
+            constraints.forEach(c => {
+                if (c.broken) return;
+                let p1_2d = project3D(c.p1.x, c.p1.y, c.p1.z);
+                let p2_2d = project3D(c.p2.x, c.p2.y, c.p2.z);
+
+                ctx.lineWidth = (currentMaterial === "canvas" ? 2.5 : 1.2) * p1_2d.scale;
+                
+                // Color mapping models based on texture and tension
+                if (currentMaterial === "frozen") ctx.strokeStyle = `rgba(0, 213, 255, ${0.6 * p1_2d.scale})`;
+                else if (currentMaterial === "web") ctx.strokeStyle = `rgba(255,255,255,${0.35 * p1_2d.scale})`;
+                else ctx.strokeStyle = `rgba(0, 255, 255, ${0.5 * p1_2d.scale})`;
+
+                ctx.beginPath();
+                ctx.moveTo(p1_2d.x, p1_2d.y);
+                ctx.lineTo(p2_2d.x, p2_2d.y);
+                ctx.stroke();
+            });
+
+            // Draw Pin Node Anchors Indicators
+            points.forEach(p => {
+                if (p.pinned) {
+                    let p2d = project3D(p.x, p.y, p.z);
+                    ctx.fillStyle = varColor = currentMaterial === "frozen" ? "#ffffff" : "#ff007f";
+                    ctx.beginPath(); ctx.arc(p2d.x, p2d.y, 4 * p2d.scale, 0, Math.PI*2); ctx.fill();
+                }
+            });
+
+            requestAnimationFrame(renderLoop);
+        }
+        renderLoop();
+    </script>
+</body>
+</html>
